@@ -604,6 +604,84 @@ const GRAVATAR = {
   },
 };
 
+
+// --- email → accounts ---------------------------------------------------
+function githubLimited(mod, r, ep) {
+  if (r.status === 403 || r.status === 429) {
+    const reset = Number(r.headers?.get("x-ratelimit-reset"));
+    const when = reset ? ` Resets at ${new Date(reset * 1000).toLocaleTimeString()}.` : "";
+    return result(mod, "RATE_LIMITED", { http: r.status, ms: r.ms, endpoint: ep, raw: r.json,
+      summary: `GitHub search allows about 10 anonymous searches a minute.${when}` });
+  }
+  return null;
+}
+
+const GH_COMMITS = {
+  id: "gh-commits", name: "GitHub commits", host: "api.github.com", kind: "account",
+  async run(t, sig) {
+    const ep = `https://api.github.com/search/commits?q=${enc(`author-email:${t.value}`)}&per_page=100&sort=author-date&order=desc`;
+    const r = await getJSON(ep, { signal: sig });
+    if (r.status === 200 && typeof r.json?.total_count === "number") {
+      const items = r.json.items || [];
+      if (!r.json.total_count)
+        return result(this, "NOT_FOUND", { http: 200, ms: r.ms, endpoint: ep, raw: r.json, confidence: "MEDIUM",
+          summary: "No public commits authored with this email. It could still be on a GitHub account set to keep its email private." });
+      const logins = new Map();
+      const names = new Set();
+      const repos = new Set();
+      for (const it of items) {
+        if (it.author?.login) logins.set(it.author.login, it.author);
+        if (it.commit?.author?.name) names.add(it.commit.author.name);
+        if (it.repository?.full_name) repos.add(it.repository.full_name);
+      }
+      const first = [...logins.values()][0];
+      const dates = items.map((i) => i.commit?.author?.date).filter(Boolean).sort();
+      return result(this, "FOUND", {
+        http: 200, ms: r.ms, endpoint: ep, raw: r.json, confidence: logins.size ? "HIGH" : "MEDIUM",
+        url: first?.html_url || `https://github.com/search?q=${enc("author-email:" + t.value)}&type=commits`, avatar: first?.avatar_url,
+        summary: `Author of ${plural(r.json.total_count, "public commit")}${logins.size ? `, linked to GitHub ${logins.size > 1 ? "accounts" : "account"} ${[...logins.keys()].map((l) => "@" + l).join(", ")}` : " (email not linked to a GitHub account)"}`,
+        facts: [["names used", [...names].slice(0, 5).join(", ")], ["latest", fmtDate(dates.at(-1))], ["earliest seen", fmtDate(dates[0])]],
+        list: [...repos].slice(0, 30),
+      });
+    }
+    return githubLimited(this, r, ep) || failure(this, r, ep);
+  },
+};
+
+const GH_USER_EMAIL = {
+  id: "gh-user-email", name: "GitHub profile email", host: "api.github.com", kind: "account",
+  async run(t, sig) {
+    const ep = `https://api.github.com/search/users?q=${enc(`${t.value} in:email`)}`;
+    const r = await getJSON(ep, { signal: sig });
+    if (r.status === 200 && typeof r.json?.total_count === "number") {
+      const users = r.json.items || [];
+      if (!users.length)
+        return result(this, "NOT_FOUND", { http: 200, ms: r.ms, endpoint: ep, raw: r.json, confidence: "LOW",
+          summary: "No GitHub profile shows this as its public email (most people keep it hidden)." });
+      return result(this, "FOUND", {
+        http: 200, ms: r.ms, endpoint: ep, raw: r.json, url: users[0].html_url, avatar: users[0].avatar_url,
+        summary: `Public email on ${users.map((u) => "@" + u.login).join(", ")}`,
+      });
+    }
+    return githubLimited(this, r, ep) || failure(this, r, ep);
+  },
+};
+
+const OPENPGP = {
+  id: "openpgp", name: "OpenPGP keys", host: "keys.openpgp.org", kind: "account",
+  async run(t, sig) {
+    const ep = `https://keys.openpgp.org/vks/v1/by-email/${enc(t.value)}`;
+    const r = await getJSON(ep, { signal: sig });
+    if (r.status === 200 && /BEGIN PGP PUBLIC KEY BLOCK/.test(r.text || ""))
+      return result(this, "FOUND", { http: 200, ms: r.ms, endpoint: ep, raw: clip(r.text, 4000),
+        url: `https://keys.openpgp.org/search?q=${enc(t.value)}`,
+        summary: "A PGP public key is published for this email (keys.openpgp.org only lists emails the owner has verified)." });
+    if (r.status === 404)
+      return result(this, "NOT_FOUND", { http: 404, ms: r.ms, endpoint: ep, raw: r.text || null, confidence: "MEDIUM", summary: "No verified PGP key for this email on keys.openpgp.org." });
+    return failure(this, r, ep);
+  },
+};
+
 // --- DNS over HTTPS ---------------------------------------------------
 const DNS_TYPES = { A: 1, NS: 2, CNAME: 5, PTR: 12, MX: 15, TXT: 16, AAAA: 28 };
 
@@ -631,7 +709,8 @@ const TXT_TOKENS = [
   [/^yandex-verification:/i, "Yandex"], [/^have-i-been-pwned-verification=/i, "Have I Been Pwned"], [/^onetrust-domain-verification=/i, "OneTrust"],
   [/^hubspot-developer-verification=/i, "HubSpot"], [/^canva-site-verification=/i, "Canva"], [/^amazonses:/i, "Amazon SES"],
   [/^mailru-verification:/i, "Mail.ru"], [/^twilio-domain-verification=/i, "Twilio"], [/^postman-domain-verification=/i, "Postman"],
-  [/^figma-domain-verification=/i, "Figma"], [/^notion-domain-verification=/i, "Notion"], [/^webexdomainverification/i, "Webex"],
+  [/^figma-domain-verification=/i, "Figma"], [/^yahoo-verification-key=/i, "Yahoo"], [/^globalsign-smime-dv=/i, "GlobalSign S/MIME"],
+  [/^google-gws-recovery-domain-verification=/i, "Google Workspace"], [/^shopify-verification-code=/i, "Shopify"], [/^brevo-code:/i, "Brevo"], [/^notion-domain-verification=/i, "Notion"], [/^webexdomainverification/i, "Webex"],
 ];
 const MX_PROVIDERS = [
   [/(aspmx\.l\.google\.com|googlemail\.com|google\.com)\.?$/i, "Google Workspace / Gmail"], [/(protection\.outlook\.com|outlook\.com)\.?$/i, "Microsoft 365 / Outlook"],
@@ -869,7 +948,7 @@ function pivots(t) {
   const rows = [];
   const note = "Not checked automatically. These sites block browser lookups, so open each link and look for yourself.";
   if (t.type === "username" || (t.type === "email" && t.withLocal)) {
-    const u = t.type === "username" ? t.value : t.local;
+    const u = t.type === "username" ? t.value : t.localUser;
     const tg = /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(u);
     rows.push(pivotRow("pivot-social", "Social profiles", note, {
       links: [
@@ -955,9 +1034,9 @@ function plan(t) {
 
   if (t.type === "username") user(t.value);
   if (t.type === "email") {
-    jobs.push({ mod: GRAVATAR, arg: t });
+    jobs.push({ mod: GRAVATAR, arg: t }, { mod: GH_COMMITS, arg: t }, { mod: GH_USER_EMAIL, arg: t }, { mod: OPENPGP, arg: t });
     dns(t.domain, [["MX", "MX"], ["TXT", "TXT"], ["TXT", "DMARC", (d) => `_dmarc.${d}`]]);
-    if (t.withLocal) user(t.local, " (local part)");
+    if (t.withLocal) user(t.localUser, ` (@${t.localUser})`);
   }
   if (t.type === "domain") {
     dns(t.value, ALL_DNS);
@@ -1105,7 +1184,12 @@ async function runScan(raw, forced) {
   const runId = ++state.runId;
   Object.assign(state, { ctrl, results: new Map(), startedAt: Date.now(), t0: performance.now(), done: 0 });
 
-  const t = { ...parsed, withLocal: parsed.type === "email" && $("#opt-local").checked };
+  const t = { ...parsed };
+  if (t.type === "email") {
+    // "name+tag@x" → "name"; skip if what's left isn't a valid handle
+    t.localUser = t.local.split("+")[0];
+    t.withLocal = $("#opt-local").checked && RE.username.test(t.localUser);
+  }
   if (t.type === "email") {
     t.md5 = md5(t.value);
     t.sha256 = await sha256Hex(t.value);
