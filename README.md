@@ -10,6 +10,8 @@ One launcher for three tools:
 
 You give it a target, it picks the right tools, runs them in parallel and writes one `report.html`.
 
+**Browser version:** `docs/` holds **FAHNDER**, a static web runner for GitHub Pages. It checks usernames, emails, domains and IPs from the visitor's browser using only public CORS-enabled APIs (GitHub, GitLab, Reddit, Hacker News, Chess.com, Lichess, Keybase, npm, PyPI, Gravatar, DNS-over-HTTPS, crt.sh, Wayback, RDAP), and turns everything else into labelled pivot links and search dorks. To publish it: repo **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
+
 ## Setup (Windows, once)
 
 1. Install **Python 3.10 to 3.13** from python.org. Tick **"Add python.exe to PATH"**.

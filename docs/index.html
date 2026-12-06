@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src https:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>FAHNDER: Open-Source Intelligence &amp; Digital Footprint Tracer</title>
+<meta name="description" content="Browser-based OSINT runner for usernames, emails, domains and IPs, using only public CORS-enabled APIs. Plus a local Python engine built on Sherlock, Holehe and SpiderFoot.">
+<link rel="stylesheet" href="assets/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0E14'/%3E%3Ccircle cx='14' cy='14' r='7' fill='none' stroke='%2338BDF8' stroke-width='3'/%3E%3Cpath d='M19 19l7 7' stroke='%2310B981' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#runner" aria-label="FAHNDER home">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">FAHNDER</span>
+  </a>
+  <nav class="nav">
+    <a href="#runner">Runner</a>
+    <a href="#engine">CLI engine</a>
+    <a href="report.html">Sample report</a>
+    <a href="https://github.com/thanmayroobanathans/osint" target="_blank" rel="noopener noreferrer">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div id="print-head" class="print-only"></div>
+  <!-- ============================ RUNNER ============================ -->
+  <section id="runner" class="hero">
+    <p class="eyebrow mono">// OSINT &amp; DIGITAL FOOTPRINT TRACER</p>
+    <h1>FAHNDER</h1>
+    <p class="lede">Open-Source Intelligence &amp; Digital Footprint Tracer. Enter a username, email, domain or IP. Live checks run in <em>your</em> browser against public APIs that allow it; everything else becomes a clearly labelled pivot link.</p>
+
+    <form id="scan-form" class="console" autocomplete="off" novalidate>
+      <div class="console-head mono"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>target.input</span></div>
+      <div class="input-row">
+        <label for="target" class="sr-only">Target</label>
+        <span class="prompt mono" aria-hidden="true">&gt;</span>
+        <input id="target" name="target" class="mono" type="text" spellcheck="false" autocapitalize="off"
+               placeholder="username, email, domain, IP or URL" maxlength="320" required>
+        <label for="type" class="sr-only">Target type</label>
+        <select id="type" name="type" class="mono">
+          <option value="auto">auto</option>
+          <option value="username">username</option>
+          <option value="email">email</option>
+          <option value="domain">domain</option>
+          <option value="ip">ip</option>
+        </select>
+        <button id="run" type="submit" class="btn primary">Run scan</button>
+      </div>
+      <div class="opts">
+        <label class="check"><input type="checkbox" id="opt-local"> For emails, also check the part before the @ as a username</label>
+        <div class="samples mono" aria-label="Sample targets">
+          <span class="mute">try:</span>
+          <button type="button" class="chip" data-sample="torvalds">torvalds</button>
+          <button type="button" class="chip" data-sample="cloudflare.com">cloudflare.com</button>
+          <button type="button" class="chip" data-sample="test@example.com">test@example.com</button>
+          <button type="button" class="chip" data-sample="1.1.1.1">1.1.1.1</button>
+          <button type="button" class="chip" data-sample="https://github.com/gvanrossum">a profile URL</button>
+        </div>
+      </div>
+      <p id="input-msg" class="input-msg mono" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <!-- ============================ RESULTS ============================ -->
+  <section id="results" class="results" hidden aria-labelledby="results-title">
+    <div class="target-card" id="target-card"></div>
+
+    <div class="progress-wrap">
+      <div class="progress-meta mono">
+        <span id="progress-label" aria-live="polite">0 / 0 checks</span>
+        <span id="progress-stats"></span>
+      </div>
+      <div class="progress" role="progressbar" aria-labelledby="progress-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <h2 id="results-title" class="sr-only">Findings</h2>
+      <div class="filters" role="tablist" aria-label="Filter findings" id="filters">
+        <button role="tab" class="filter active" data-filter="all" aria-selected="true">All <b>0</b></button>
+        <button role="tab" class="filter" data-filter="found" aria-selected="false">Found <b>0</b></button>
+        <button role="tab" class="filter" data-filter="notfound" aria-selected="false">Not found <b>0</b></button>
+        <button role="tab" class="filter" data-filter="problem" aria-selected="false">Errors / rate-limited <b>0</b></button>
+        <button role="tab" class="filter" data-filter="infra" aria-selected="false">DNS / infra <b>0</b></button>
+        <button role="tab" class="filter" data-filter="pivot" aria-selected="false">Pivot dorks <b>0</b></button>
+      </div>
+      <div class="exports">
+        <button class="btn" id="btn-json" type="button" disabled>Download JSON</button>
+        <button class="btn" id="btn-print" type="button" disabled>Print / Save dossier</button>
+      </div>
+    </div>
+
+    <div class="table" id="table" role="table" aria-label="Findings">
+      <div class="row head mono" role="row">
+        <span role="columnheader">Status</span>
+        <span role="columnheader">Source</span>
+        <span role="columnheader">Finding</span>
+        <span role="columnheader">Confidence</span>
+        <span role="columnheader">HTTP · ms</span>
+        <span role="columnheader"><span class="sr-only">Actions</span></span>
+      </div>
+      <div id="rows"></div>
+      <p class="empty mono" id="empty" hidden>Nothing in this view.</p>
+    </div>
+
+    <p class="fineprint">Account checks only show that a profile with this name exists. The same handle on two sites is not proof it's the same person, so open the profiles and compare before you draw any conclusions. Rate-limited or blocked checks are never counted as "not found".</p>
+  </section>
+
+  <!-- ============================ HOW IT WORKS ============================ -->
+  <section class="section" id="how">
+    <h2>What the browser runner checks</h2>
+    <div class="grid3">
+      <article class="card">
+        <h3 class="mono">A · Usernames</h3>
+        <p>GitHub, GitLab, Reddit, Hacker News, Chess.com, Lichess, Keybase, npm and PyPI, queried through their public APIs at the same time. Each check reports <code>FOUND</code>, <code>NOT_FOUND</code>, <code>RATE_LIMITED</code> or <code>TIMEOUT/ERROR</code>, with the HTTP status and response time.</p>
+      </article>
+      <article class="card">
+        <h3 class="mono">B · Email &amp; domain</h3>
+        <p>Gravatar (looked up by hash, so the email itself isn't sent), DNS-over-HTTPS (A, AAAA, MX, NS, TXT, SPF, DMARC and verification tokens), certificate transparency subdomains from crt.sh, Wayback Machine snapshots and RDAP registration data.</p>
+      </article>
+      <article class="card">
+        <h3 class="mono">C · Pivots &amp; dorks</h3>
+        <p>Instagram, X, LinkedIn, TikTok, Telegram, Facebook and Have I Been Pwned block browser lookups. For these, FAHNDER makes one-click profile links and copyable Google, Bing, DuckDuckGo and Yandex searches, each marked <code>PIVOT</code> so it's never mistaken for a live check.</p>
+      </article>
+    </div>
+    <p class="mute small">Nothing is stored or sent anywhere except the API being queried. There's no server and no analytics. Your browser talks to each source directly.</p>
+  </section>
+
+  <!-- ============================ CLI ENGINE ============================ -->
+  <section class="section" id="engine">
+    <h2>Going further: the local engine</h2>
+    <p>Browsers can only reach sites that allow cross-origin requests. The Python engine in this repo has no such limit. It runs <strong>Sherlock</strong> (about 400 sites by username), <strong>Holehe</strong> (120+ sites by email, via signup and password-reset pages) and <strong>SpiderFoot</strong> (200+ recon modules), then combines everything into one <a href="report.html">HTML report</a>.</p>
+
+    <div class="pipeline mono" aria-label="Engine pipeline">
+      <div class="node">target</div><div class="arrow">→</div>
+      <div class="node">auto-detect<br><span>user · email · domain · ip · phone · name</span></div><div class="arrow">→</div>
+      <div class="node stack"><span>sherlock</span><span>holehe</span><span>spiderfoot</span></div><div class="arrow">→</div>
+      <div class="node">report.html<br><span>+ summary.json</span></div>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <h3 class="mono">Install · Windows</h3>
+        <div class="code"><button class="copy" type="button" data-copy>Copy</button><pre><code>git clone https://github.com/thanmayroobanathans/osint
+cd osint
+setup.bat</code></pre></div>
+        <p class="mute small">Needs Python 3.10–3.13. <code>setup.bat</code> creates <code>.venv</code> and runs <code>pip install -r requirements.txt</code>. On Linux or macOS use <code>./setup.sh</code> and <code>./run.sh</code>.</p>
+      </div>
+      <div>
+        <h3 class="mono">Run</h3>
+        <div class="code"><button class="copy" type="button" data-copy>Copy</button><pre><code>run.bat johndoe
+run.bat someone@gmail.com --pivot
+run.bat example.com --sf-mode passive
+run.bat "name:Jane Doe" 8.8.8.8
+run.bat --web</code></pre></div>
+        <p class="mute small">Run with no arguments for an interactive menu. Force a type with <code>user:</code>, <code>email:</code>, <code>domain:</code>, <code>ip:</code>, <code>phone:</code> or <code>name:</code>.</p>
+      </div>
+    </div>
+
+    <h3 class="mono">Flags</h3>
+    <div class="flags">
+      <div><code>--sf-mode quick|passive|all|off</code><span>SpiderFoot depth. <em>quick</em> (default) runs passive modules that need no API key, in minutes. <em>all</em> can take hours.</span></div>
+      <div><code>--sf-minutes N</code><span>Time limit per SpiderFoot scan. Partial results are kept.</span></div>
+      <div><code>--sherlock-minutes N</code><span>Time limit per Sherlock search (default 8).</span></div>
+      <div><code>--pivot</code><span>For emails, also run Sherlock on the part before the @.</span></div>
+      <div><code>--nsfw</code><span>Include NSFW sites in Sherlock.</span></div>
+      <div><code>--no-password-recovery</code><span>Skip Holehe checks that go through password-reset pages.</span></div>
+      <div><code>--no-open</code><span>Don't open the report automatically.</span></div>
+      <div><code>--web</code><span>Start SpiderFoot's own web UI at 127.0.0.1:5001.</span></div>
+    </div>
+    <p><a class="btn" href="report.html">View a sample engine report →</a></p>
+  </section>
+
+  <section class="section ethics">
+    <h2>Use it responsibly</h2>
+    <p>FAHNDER is for auditing your own digital footprint, security work on systems you're responsible for, and research with permission. Profiling private individuals without their consent can be illegal, for example under India's DPDP Act 2023 and the EU's GDPR. Treat every result as a lead to verify, not a fact.</p>
+  </section>
+</main>
+
+<footer class="footer mono">
+  <span>FAHNDER · static, client-side, no tracking</span>
+  <span>Engine bundles Sherlock (MIT), Holehe (GPL-3.0), SpiderFoot (MIT)</span>
+</footer>
+
+<!-- JSON inspector drawer -->
+<aside id="drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <h3 id="drawer-title" class="mono">raw.json</h3>
+    <div>
+      <button class="btn" type="button" id="drawer-copy">Copy</button>
+      <button class="btn" type="button" id="drawer-close" aria-label="Close inspector">✕</button>
+    </div>
+  </div>
+  <pre id="drawer-body" class="mono"></pre>
+</aside>
+<div id="scrim" class="scrim" hidden></div>
+<div id="toast" class="toast mono" role="status" hidden></div>
+
+
+<script src="assets/app.js" type="module"></script>
+</body>
+</html>
