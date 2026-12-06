@@ -14,7 +14,7 @@ You give it a target, it picks the right tools, runs them in parallel and writes
 
 ## Setup (Windows, once)
 
-1. Install **Python 3.10 to 3.13** from python.org. Tick **"Add python.exe to PATH"**.
+1. Install **Python 3.10 to 3.14** from python.org. Tick **"Add python.exe to PATH"**.
 2. Unzip this folder anywhere, e.g. `C:\osint-engine`.
 3. Double-click **`setup.bat`**. It creates a `.venv` folder and installs everything (a few minutes).
 
@@ -85,7 +85,7 @@ runners\               small helpers (Holehe JSON output, SpiderFoot quick-mode 
 tools\sherlock         Sherlock 0.16.2   (MIT)
 tools\holehe           Holehe 1.61       (GPL-3.0)
 tools\spiderfoot       SpiderFoot 4.0.0  (MIT)
-requirements.txt       combined dependencies (SpiderFoot's old pins relaxed so it installs on Python 3.10-3.13)
+requirements.txt       combined dependencies (SpiderFoot's old pins relaxed so it installs on Python 3.10-3.14)
 ```
 
 Linux / macOS: `./setup.sh` then `./run.sh` with the same arguments.

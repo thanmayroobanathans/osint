@@ -6,13 +6,13 @@ set "PYEXE="
 where py >nul 2>nul && set "PYEXE=py -3"
 if not defined PYEXE (where python >nul 2>nul && set "PYEXE=python")
 if not defined PYEXE (
-  echo Python was not found. Install Python 3.10-3.13 from https://www.python.org/downloads/
+  echo Python was not found. Install Python 3.10-3.14 from https://www.python.org/downloads/
   echo and tick "Add python.exe to PATH" during install, then run this again.
   pause & exit /b 1
 )
-%PYEXE% -c "import sys; sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,13) else 1)"
+%PYEXE% -c "import sys; sys.exit(0 if (3,10)<=sys.version_info[:2]<=(3,14) else 1)"
 if errorlevel 1 (
-  echo You need Python 3.10 to 3.13. Your version:
+  echo You need Python 3.10 to 3.14. Your version:
   %PYEXE% --version
   pause & exit /b 1
 )
