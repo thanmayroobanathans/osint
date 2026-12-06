@@ -22,6 +22,13 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const enc = encodeURIComponent;
 
+// optional GitHub token: raises 60 → 5,000 calls/hour. Never sent anywhere but api.github.com.
+const TOKEN_KEY = "fahnder.githubToken";
+function ghHeaders() {
+  const t = (typeof document !== "undefined" && document.getElementById("gh-token")?.value.trim()) || "";
+  return /^(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}$/.test(t) ? { Authorization: `Bearer ${t}` } : undefined;
+}
+
 function safeUrl(u) {
   try {
     const x = new URL(String(u));
@@ -357,7 +364,7 @@ const USER_MODULES = [
     id: "github", name: "GitHub", host: "api.github.com", kind: "account",
     async run(u, sig) {
       const ep = `https://api.github.com/users/${enc(u)}`;
-      const r = await getJSON(ep, { signal: sig });
+      const r = await getJSON(ep, { signal: sig, headers: ghHeaders() });
       const j = r.json;
       if (r.status === 200 && j?.login) {
         return result(this, "FOUND", {
@@ -372,8 +379,9 @@ const USER_MODULES = [
       if (r.status === 403 || r.status === 429) {
         const reset = Number(r.headers?.get("x-ratelimit-reset"));
         const when = reset ? ` Resets at ${new Date(reset * 1000).toLocaleTimeString()}.` : "";
+        if (r.status === 401) return result(this, "ERROR", { http: 401, ms: r.ms, endpoint: ep, raw: j, summary: "GitHub rejected the token. Check it under API keys, or clear it." });
         return result(this, "RATE_LIMITED", { http: r.status, ms: r.ms, endpoint: ep, raw: j,
-          summary: `GitHub allows 60 unauthenticated API calls an hour per IP address.${when}` });
+          summary: `GitHub allows 60 anonymous API calls an hour per IP address. Add a free token under API keys to get 5,000.${when}` });
       }
       return failure(this, r, ep);
     },
@@ -607,11 +615,12 @@ const GRAVATAR = {
 
 // --- email → accounts ---------------------------------------------------
 function githubLimited(mod, r, ep) {
+  if (r.status === 401) return result(mod, "ERROR", { http: 401, ms: r.ms, endpoint: ep, raw: r.json, summary: "GitHub rejected the token. Check it under API keys, or clear it." });
   if (r.status === 403 || r.status === 429) {
     const reset = Number(r.headers?.get("x-ratelimit-reset"));
     const when = reset ? ` Resets at ${new Date(reset * 1000).toLocaleTimeString()}.` : "";
     return result(mod, "RATE_LIMITED", { http: r.status, ms: r.ms, endpoint: ep, raw: r.json,
-      summary: `GitHub search allows about 10 anonymous searches a minute.${when}` });
+      summary: `GitHub search allows about 10 anonymous searches a minute (30 with a token). Use "Retry failed" in a minute.${when}` });
   }
   return null;
 }
@@ -620,7 +629,7 @@ const GH_COMMITS = {
   id: "gh-commits", name: "GitHub commits", host: "api.github.com", kind: "account",
   async run(t, sig) {
     const ep = `https://api.github.com/search/commits?q=${enc(`author-email:${t.value}`)}&per_page=100&sort=author-date&order=desc`;
-    const r = await getJSON(ep, { signal: sig });
+    const r = await getJSON(ep, { signal: sig, headers: ghHeaders() });
     if (r.status === 200 && typeof r.json?.total_count === "number") {
       const items = r.json.items || [];
       if (!r.json.total_count)
@@ -652,7 +661,7 @@ const GH_USER_EMAIL = {
   id: "gh-user-email", name: "GitHub profile email", host: "api.github.com", kind: "account",
   async run(t, sig) {
     const ep = `https://api.github.com/search/users?q=${enc(`${t.value} in:email`)}`;
-    const r = await getJSON(ep, { signal: sig });
+    const r = await getJSON(ep, { signal: sig, headers: ghHeaders() });
     if (r.status === 200 && typeof r.json?.total_count === "number") {
       const users = r.json.items || [];
       if (!users.length)
@@ -1053,7 +1062,7 @@ function plan(t) {
 // ======================================================================
 // UI state & rendering
 // ======================================================================
-const state = { target: null, results: new Map(), order: [], filter: "all", runId: 0, ctrl: null, startedAt: null, total: 0, done: 0 };
+const state = { target: null, results: new Map(), jobs: new Map(), filter: "all", runId: 0, ctrl: null, startedAt: null, total: 0, done: 0, busy: false };
 
 const FILTERS = {
   all: () => true,
@@ -1216,10 +1225,17 @@ async function runScan(raw, forced) {
   refreshCounts();
   $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
 
+  state.jobs = new Map(jobs.map((j) => [j.key, j]));
+  await execute(jobs, runId);
+}
+
+async function execute(jobs, runId) {
+  state.busy = true;
+  $("#btn-retry").hidden = true;
   await Promise.allSettled(jobs.map(async (j) => {
     let r;
     try {
-      r = await j.mod.run(j.arg, ctrl.signal);
+      r = await j.mod.run(j.arg, state.ctrl.signal);
     } catch (e) {
       r = result(j.mod, "ERROR", { summary: `Check crashed: ${e?.message || e}`, raw: String(e?.stack || e) });
     }
@@ -1229,13 +1245,42 @@ async function runScan(raw, forced) {
     upsert(j.key, r);
     refreshCounts();
   }));
-
   if (runId !== state.runId) return;
+  state.busy = false;
   $("#run").disabled = false;
   $("#run").textContent = "Run scan";
   $("#btn-json").disabled = false;
   $("#btn-print").disabled = false;
+  updateRetryButton();
   refreshCounts();
+}
+
+function failedKeys() {
+  return [...state.results.values()].filter((r) => FILTERS.problem(r) && state.jobs.has(r.key)).map((r) => r.key);
+}
+function updateRetryButton() {
+  const n = failedKeys().length;
+  const btn = $("#btn-retry");
+  btn.hidden = !n || state.busy;
+  btn.textContent = `Retry failed (${n})`;
+}
+
+/** Re-run only the checks that were rate-limited, timed out or errored. */
+async function retryFailed() {
+  const keys = failedKeys();
+  if (!keys.length || state.busy) return;
+  const jobs = keys.map((k) => state.jobs.get(k));
+  state.done -= jobs.length;
+  state.t0 = performance.now();
+  for (const j of jobs) {
+    const pending = result(j.mod, "RUNNING", { summary: "Retrying…", confidence: "NA" });
+    pending.raw = null;
+    if (j.label) pending.source += j.label;
+    upsert(j.key, pending);
+  }
+  $("#run").disabled = true;
+  refreshCounts();
+  await execute(jobs, state.runId);
 }
 
 // ======================================================================
@@ -1349,6 +1394,28 @@ function init() {
   }
   for (const btn of $$(".filter")) btn.addEventListener("click", () => applyFilter(btn.dataset.filter));
   $("#btn-json").addEventListener("click", exportJSON);
+  $("#btn-retry").addEventListener("click", retryFailed);
+  // token: tab-only by default, localStorage only if the user opts in
+  try {
+    const saved = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+    if (saved) {
+      $("#gh-token").value = saved;
+      $("#gh-remember").checked = !!localStorage.getItem(TOKEN_KEY);
+    }
+  } catch { /* storage blocked: token just won't persist */ }
+  const saveToken = () => {
+    const v = $("#gh-token").value.trim();
+    const bad = v && !ghHeaders();
+    $("#input-msg").hidden = !bad;
+    if (bad) $("#input-msg").textContent = "That doesn't look like a GitHub token (they start with github_pat_ or ghp_). It won't be used.";
+    try {
+      sessionStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+      if (v && !bad) ($("#gh-remember").checked ? localStorage : sessionStorage).setItem(TOKEN_KEY, v);
+    } catch { /* ignore */ }
+  };
+  $("#gh-token").addEventListener("change", saveToken);
+  $("#gh-remember").addEventListener("change", saveToken);
   $("#btn-print").addEventListener("click", printDossier);
   $("#drawer-close").addEventListener("click", closeDrawer);
   $("#scrim").addEventListener("click", closeDrawer);

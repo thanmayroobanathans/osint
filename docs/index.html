@@ -60,6 +60,15 @@
           <button type="button" class="chip" data-sample="https://github.com/gvanrossum">a profile URL</button>
         </div>
       </div>
+      <details class="keys" id="keys">
+        <summary class="mono">API keys (optional) · fewer rate limits</summary>
+        <div class="keys-body">
+          <label for="gh-token">GitHub token</label>
+          <input id="gh-token" class="mono" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_… or ghp_…">
+          <label class="check"><input type="checkbox" id="gh-remember"> Remember on this device</label>
+          <p class="mute small">Raises GitHub's limit from 60 to 5,000 lookups an hour (search: 10 → 30 a minute). Create one at <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub → Settings → Developer settings → Fine-grained tokens</a> with <b>no permissions</b>: public data needs none. It's sent only to api.github.com and stays in this browser (this tab only, unless you tick remember).</p>
+        </div>
+      </details>
       <p id="input-msg" class="input-msg mono" role="alert" hidden></p>
     </form>
   </section>
@@ -89,6 +98,7 @@
         <button role="tab" class="filter" data-filter="pivot" aria-selected="false">Pivot dorks <b>0</b></button>
       </div>
       <div class="exports">
+        <button class="btn" id="btn-retry" type="button" hidden>Retry failed</button>
         <button class="btn" id="btn-json" type="button" disabled>Download JSON</button>
         <button class="btn" id="btn-print" type="button" disabled>Print / Save dossier</button>
       </div>
@@ -168,6 +178,8 @@ run.bat --web</code></pre></div>
       <div><code>--sherlock-minutes N</code><span>Time limit per Sherlock search (default 8).</span></div>
       <div><code>--pivot</code><span>For emails, also run Sherlock on the part before the @.</span></div>
       <div><code>--nsfw</code><span>Include NSFW sites in Sherlock.</span></div>
+      <div><code>--holehe-retries N</code><span>Extra, slower passes for sites that rate-limit Holehe (default 2).</span></div>
+      <div><code>--holehe-wait N</code><span>Seconds before the first Holehe retry; doubles each time (default 30).</span></div>
       <div><code>--no-password-recovery</code><span>Skip Holehe checks that go through password-reset pages.</span></div>
       <div><code>--no-open</code><span>Don't open the report automatically.</span></div>
       <div><code>--web</code><span>Start SpiderFoot's own web UI at 127.0.0.1:5001.</span></div>

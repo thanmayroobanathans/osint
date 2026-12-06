@@ -47,6 +47,8 @@ If a target is detected as the wrong type (`john.doe` looks like a domain), forc
 | `--sf-minutes N` | time limit per SpiderFoot scan (partial results are kept) |
 | `--sherlock-minutes N` | time limit per Sherlock search (default 8) |
 | `--nsfw` | include NSFW sites in Sherlock |
+| `--holehe-retries N` | extra, slower passes for sites that rate-limit Holehe (default 2, 0 = off) |
+| `--holehe-wait N` | seconds before the first Holehe retry; doubles each time (default 30) |
 | `--no-password-recovery` | skip Holehe checks that go through password-reset pages |
 | `--no-open` | don't open the report automatically |
 

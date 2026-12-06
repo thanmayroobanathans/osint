@@ -206,7 +206,8 @@ def run_holehe(email, outdir, opts):
     os.makedirs(folder, exist_ok=True)
     out_json = os.path.join(folder, f"{safe_name(email)}.json")
     log = os.path.join(folder, f"{safe_name(email)}.log")
-    cmd = [PY, os.path.join(RUNNERS, "holehe_runner.py"), email, out_json, "--timeout", "15"]
+    cmd = [PY, os.path.join(RUNNERS, "holehe_runner.py"), email, out_json, "--timeout", "15",
+           "--retries", str(opts.holehe_retries), "--retry-wait", str(opts.holehe_wait)]
     if opts.no_password_recovery:
         cmd.append("--no-password-recovery")
     rc, timed_out, _ = run_proc(cmd, ROOT, tool_env(os.path.join(TOOLS, "holehe")), 10 * 60, log)
@@ -360,7 +361,8 @@ def build_report(run_dir, targets, results, started):
             if r.get("errors"):
                 p.append(f"<p class='note'>{r['errors']} site(s) errored and couldn't be checked.</p>")
             if r.get("rate_limited"):
-                p.append(f"<p class='note'>Rate-limited (couldn't check): {esc(', '.join(r['rate_limited']))}</p>")
+                p.append(f"<p class='note'>Still rate-limited after retries, so unknown (not \"unused\"): {esc(', '.join(r['rate_limited']))}. "
+                         "Run again later or from another network to fill these in.</p>")
 
     if spid:
         p.append("<h2>SpiderFoot</h2>")
@@ -535,6 +537,10 @@ def main():
     ap.add_argument("--sherlock-minutes", type=int, default=8, help="time limit for each Sherlock search")
     ap.add_argument("--pivot", action="store_true", help="for emails, also run Sherlock on the part before the @")
     ap.add_argument("--nsfw", action="store_true", help="include NSFW sites in Sherlock")
+    ap.add_argument("--holehe-retries", type=int, default=2,
+                    help="extra, slower passes for sites that rate-limit Holehe (default 2, 0 = off)")
+    ap.add_argument("--holehe-wait", type=int, default=30,
+                    help="seconds to wait before the first Holehe retry; doubles each time (default 30)")
     ap.add_argument("--no-password-recovery", action="store_true",
                     help="skip Holehe's checks that go through password-recovery pages")
     ap.add_argument("--no-open", action="store_true", help="don't open the report in the browser")

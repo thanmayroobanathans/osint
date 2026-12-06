@@ -99,6 +99,15 @@ select {
 .btn.primary { background: var(--cyan); color: #04121c; border-color: var(--cyan); }
 .btn.primary:hover:not(:disabled) { background: #67cdfa; }
 
+.keys { border-top: 1px solid var(--line); }
+.keys summary { cursor: pointer; padding: 10px 14px; font-size: 12px; color: var(--mute); }
+.keys summary:hover { color: var(--ink); }
+.keys-body { display: grid; gap: 8px; padding: 0 14px 14px; font-size: 13px; }
+.keys-body > label:first-child { color: var(--mute); }
+#gh-token { background: var(--bg-2); color: var(--ink); border: 1px solid var(--line-2); border-radius: 8px; padding: 9px 10px; font-size: 13px; max-width: 460px; }
+.keys-body p { margin: 0; max-width: 720px; }
+#btn-retry { border-color: var(--amber); color: var(--amber); }
+
 /* ---------- results ---------- */
 .results { padding: 8px 0 40px; }
 .target-card {
@@ -253,7 +262,7 @@ select {
 @media print {
   @page { margin: 14mm; }
   body { background: #fff; color: #111; font-size: 11pt; }
-  .topbar, .hero, .section, .footer, .toolbar, .progress-wrap, .actions, .drawer, .scrim, .toast, .fineprint, .row.head { display: none !important; }
+  .topbar, .hero, .section, .keys, .footer, .toolbar, .progress-wrap, .actions, .drawer, .scrim, .toast, .fineprint, .row.head { display: none !important; }
   .print-only { display: block !important; }
   #print-head { border-bottom: 2px solid #111; margin-bottom: 10px; padding-bottom: 8px; font-family: var(--mono); }
   #print-head h1 { font-size: 22pt; letter-spacing: .12em; margin: 0; color: #111; }
