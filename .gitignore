@@ -3,3 +3,7 @@ results/
 data/
 __pycache__/
 *.pyc
+graphify-out/
+.env
+.env.*
+!.env.example
